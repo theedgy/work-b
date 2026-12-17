@@ -40,8 +40,8 @@ export default function AdminPage() {
       <section className="page-intro"><div><p className="eyebrow">Panel office managera</p><h1>Panel administracyjny</h1><p className="muted">Sale i rezerwacje biura {office === "Lizbona" ? "w Lizbonie" : "w Warszawie"}.</p></div></section>
       {error && <p className="alert" role="alert">{error}</p>}
       <div className="stats">
-        <Stat label="Sale w biurze" value={officeRooms.length} hint="aktywne sale" />
-        <Stat label="Łączna pojemność" value={capacity} hint="miejsc we wszystkich salach" />
+        <Stat label="Sale w biurze" value={officeRooms.length} hint="dostępne do rezerwacji" />
+        <Stat label="Łączna pojemność" value={capacity} hint="tyle osób mieszczą razem wszystkie sale" />
         <Stat label="Rezerwacje" value={confirmed} hint={`potwierdzone, ${officeBookings.length - confirmed} anulowane`} />
       </div>
       <div className="grid">
