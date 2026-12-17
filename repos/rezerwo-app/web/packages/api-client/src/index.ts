@@ -3,6 +3,7 @@ export type Availability = { startsAt: string; endsAt: string };
 export type Office = { id: string; code: string; name: string; timeZone: string };
 export type Booking = { id: string; roomId: string; roomName: string; office: string; startsAt: string; endsAt: string; title: string; attendees: number; status: "confirmed" | "cancelled" };
 export type BookingInput = { roomId: string; startsAt: string; endsAt: string; title: string; attendees: number };
+export type CancellationQuote = { refundPercent: number; refundMinor: number; feeMinor: number };
 
 export const sampleRooms: Room[] = [
   { id: "wisla", name: "Wisła", office: "Warszawa", capacity: 12, equipment: ["projektor", "wideokonferencja", "tablica"], hourlyRateMinor: 12000, weeklyBookingCount: 0 },
@@ -86,6 +87,21 @@ export async function createBooking(input: BookingInput & { date?: string }): Pr
   return { id: `booking-${input.roomId}-${input.date ?? "new"}` };
 }
 export async function getBookings(mine = false): Promise<Booking[]> { return apiMode === "api" ? (await request<ApiBooking[]>(`/bookings${mine ? "?mine=true" : ""}`)).map(mapBooking) : sampleBookings; }
+
+function mockCancellationQuote(booking: Booking): CancellationQuote {
+  const rate = sampleRooms.find((room) => room.id === booking.roomId)?.hourlyRateMinor ?? 0;
+  const cost = Math.floor((new Date(booking.endsAt).getTime() - new Date(booking.startsAt).getTime()) / 1_800_000) * rate / 2;
+  const hoursLeft = (new Date(booking.startsAt).getTime() - Date.now()) / 3_600_000;
+  const refundPercent = hoursLeft >= 48 ? 100 : hoursLeft >= 24 ? 50 : 0;
+  const refundMinor = Math.floor(cost * refundPercent / 100);
+  return { refundPercent, refundMinor, feeMinor: cost - refundMinor };
+}
+export async function getCancellationQuote(booking: Booking): Promise<CancellationQuote> {
+  return apiMode === "api" ? request<CancellationQuote>(`/bookings/${booking.id}/cancellation`) : mockCancellationQuote(booking);
+}
+export async function cancelBooking(booking: Booking): Promise<CancellationQuote> {
+  return apiMode === "api" ? request<CancellationQuote>(`/bookings/${booking.id}/cancel`, { method: "POST" }) : mockCancellationQuote(booking);
+}
 export async function createRoom(input: { name: string; officeId: string; capacity: number }): Promise<Omit<Room, "weeklyBookingCount">> {
   if (apiMode === "api") {
     const raw = await request<{ id: number }>("/admin/rooms", { method: "POST", body: JSON.stringify({ ...input, officeId: Number(input.officeId) }) });

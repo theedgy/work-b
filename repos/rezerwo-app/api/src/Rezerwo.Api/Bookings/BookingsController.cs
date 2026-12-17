@@ -1,12 +1,14 @@
 using Dapper;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Rezerwo.Api.Access;
 using Rezerwo.Api.Infrastructure;
 
 namespace Rezerwo.Api.Bookings;
 
 [ApiController, Authorize, Route("bookings")]
-public class BookingsController(Db db, BookingService service) : ControllerBase
+public class BookingsController(Db db, BookingService service, AccessService access)
+    : ControllerBase
 {
     int UserId() =>
         int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
@@ -110,4 +112,26 @@ public class BookingsController(Db db, BookingService service) : ControllerBase
         );
         return x.status == 204 ? NoContent() : Error(x.error, x.status);
     }
+
+    [HttpGet("{id:int}/cancellation")]
+    public async Task<IActionResult> Cancellation(int id)
+    {
+        var x = await service.Cancellation(id, await CanManage(id), confirm: false);
+        return x.value is not null ? Ok(x.value) : Error(x.error, x.status);
+    }
+
+    [HttpPost("{id:int}/cancel")]
+    public async Task<IActionResult> CancelWithRefund(int id)
+    {
+        var x = await service.Cancellation(id, await CanManage(id), confirm: true);
+        return x.value is not null ? Ok(x.value) : Error(x.error, x.status);
+    }
+
+    Task<bool> CanManage(int id) =>
+        access.CanManageBooking(
+            id,
+            UserId(),
+            User.FindFirst(System.Security.Claims.ClaimTypes.Role)!.Value,
+            int.Parse(User.FindFirst("office_id")!.Value)
+        );
 }

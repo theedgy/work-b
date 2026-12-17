@@ -42,6 +42,7 @@
 .booking-past { opacity: .6; }
 .booking-past .booking-date { background: #eef1f6; color: var(--text-muted); }
 .booking-badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.booking-cancel { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 @media (max-width: 920px) { .layout { grid-template-columns: 1fr; } .booking-panel { position: static; } }
 @media (max-width: 560px) {
   .filters { grid-template-columns: 1fr 1fr; }

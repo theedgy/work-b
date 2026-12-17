@@ -180,6 +180,38 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
         return (204, null);
     }
 
+    public async Task<(CancellationQuote? value, string? error, int status)> Cancellation(
+        int id,
+        bool canManage,
+        bool confirm
+    )
+    {
+        await using var c = db.Open();
+        var b = await c.QuerySingleOrDefaultAsync<Booking>(
+            "SELECT * FROM bookings WHERE id=@id",
+            new { id }
+        );
+        if (b is null)
+            return (null, "not_found", 404);
+        if (!canManage)
+            return (null, "forbidden", 403);
+        if (b.status == "cancelled")
+            return (null, "already_cancelled", 409);
+        var now = time.GetUtcNow();
+        var quote = pricing.QuoteCancellation(b.cost_minor, b.starts_at_utc, now);
+        if (confirm)
+            await c.ExecuteAsync(
+                "UPDATE bookings SET status='cancelled',cancellation_fee_minor=@fee,cancelled_at_utc=@now WHERE id=@id",
+                new
+                {
+                    id,
+                    fee = quote.feeMinor,
+                    now = now.UtcDateTime,
+                }
+            );
+        return (quote, null, 200);
+    }
+
     private sealed record RoomInfo(
         int id,
         int capacity,

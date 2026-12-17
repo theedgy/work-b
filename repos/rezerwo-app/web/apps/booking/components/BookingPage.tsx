@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { apiMode, createBooking, getAvailability, getBookings, getRooms, sampleBookings, sampleRooms, type Availability, type Booking, type Room } from "@rezerwo/api-client";
+import { apiMode, cancelBooking, createBooking, getAvailability, getBookings, getCancellationQuote, getRooms, sampleBookings, sampleRooms, type Availability, type Booking, type CancellationQuote, type Room } from "@rezerwo/api-client";
 import { formatBookingRange, formatBookingTime, formatDate, todayIso } from "@rezerwo/date-utils";
 import { AppHeader, Badge, Button, Card, Field } from "@rezerwo/ui";
 
@@ -11,6 +11,7 @@ const hourMarks = [8, 10, 12, 14, 16, 18, 20];
 
 function officeTone(office: string) { return office === "Lizbona" ? "lis" : "waw"; }
 function formatRate(minor: number) { return `${(minor / 100).toLocaleString("pl-PL")} zł/h`; }
+function formatMoney(minor: number) { return `${(minor / 100).toLocaleString("pl-PL", { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })} zł`; }
 function toClock(value: string) { return /^\d{2}:\d{2}$/.test(value) ? value : formatBookingTime(value); }
 function toMinutes(clock: string) { const [h, m] = clock.split(":").map(Number); return h * 60 + m; }
 
@@ -43,6 +44,7 @@ export default function BookingPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [hydrated, setHydrated] = useState(false);
+  const [cancelling, setCancelling] = useState<{ booking: Booking; quote: CancellationQuote } | null>(null);
 
   useEffect(() => setHydrated(true), []);
 
@@ -68,6 +70,23 @@ export default function BookingPage() {
     setMessage("");
     setError("");
     await loadAvailability(room, date);
+  }
+
+  async function startCancel(booking: Booking) {
+    setError("");
+    try { setCancelling({ booking, quote: await getCancellationQuote(booking) }); } catch { setError("Nie udało się sprawdzić zwrotu za anulowanie."); }
+  }
+
+  async function confirmCancel(booking: Booking) {
+    setError("");
+    try {
+      await cancelBooking(booking);
+      setBookings((current) => current.map((item) => item.id === booking.id ? { ...item, status: "cancelled" } : item));
+      setCancelling(null);
+      if (selected?.id === booking.roomId) void loadAvailability(selected, date);
+    } catch {
+      setError("Nie udało się anulować rezerwacji. Spróbuj ponownie.");
+    }
   }
 
   function changeDate(next: string) {
@@ -149,11 +168,19 @@ export default function BookingPage() {
       <Card title="Moje rezerwacje" subtitle={`Nadchodzące: ${upcoming.filter((booking) => booking.status === "confirmed").length}`} actions={past.length > 0 ? <Button variant="ghost" onClick={() => setShowPast((value) => !value)}>{showPast ? "Ukryj minione" : `Pokaż minione (${past.length})`}</Button> : undefined}>
         {upcoming.length + (showPast ? past.length : 0) > 0 ? <div className="bookings">{[...upcoming, ...(showPast ? past : [])].map((booking) => {
           const start = new Date(booking.startsAt);
+          const canCancel = hydrated && booking.status === "confirmed" && start.getTime() > Date.now();
+          const quote = cancelling?.booking.id === booking.id ? cancelling.quote : null;
           return <article className={`booking${past.includes(booking) ? " booking-past" : ""}`} key={booking.id}>
             <div className="booking-date" aria-hidden="true"><strong>{hydrated ? start.getDate() : "·"}</strong><span>{hydrated ? start.toLocaleDateString("pl-PL", { month: "short" }) : ""}</span></div>
             <div className="booking-body"><h3>{booking.title}</h3><p className="muted">{hydrated ? `${formatBookingRange(booking.startsAt, booking.endsAt)} · ` : ""}{booking.roomName} · {booking.attendees} os.</p></div>
             <div className="booking-badges"><OfficeBadge office={booking.office} />
-            <Badge tone={booking.status === "confirmed" ? "success" : "neutral"}>{booking.status === "confirmed" ? "Potwierdzona" : "Anulowana"}</Badge></div>
+            <Badge tone={booking.status === "confirmed" ? "success" : "neutral"}>{booking.status === "confirmed" ? "Potwierdzona" : "Anulowana"}</Badge>
+            {canCancel && !quote && <Button variant="ghost" onClick={() => void startCancel(booking)}>Anuluj</Button>}</div>
+            {canCancel && quote && <div className="booking-cancel" role="group" aria-label={`Anulowanie: ${booking.title}`}>
+              <p>Zwrot dla działu: <strong>{quote.refundPercent}% · {formatMoney(quote.refundMinor)}</strong></p>
+              <Button onClick={() => void confirmCancel(booking)}>Potwierdź anulowanie</Button>
+              <Button variant="ghost" onClick={() => setCancelling(null)}>Nie anuluj</Button>
+            </div>}
           </article>;
         })}</div> : <p className="empty">Nie masz nadchodzących rezerwacji.</p>}
       </Card>

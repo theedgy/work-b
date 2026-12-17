@@ -48,3 +48,45 @@ describe("API response mapping", () => {
     }));
   });
 });
+
+describe("booking cancellation", () => {
+  const booking = { id: "101", roomId: "odra", roomName: "Odra", office: "Warszawa", startsAt: "2026-12-03T09:00:00Z", endsAt: "2026-12-03T10:00:00Z", title: "Planowanie", attendees: 3, status: "confirmed" as const };
+
+  it("reads the refund and cancels through the API", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "api");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://localhost:5078");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ refundPercent: 50, refundMinor: 4000, feeMinor: 4000 }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ refundPercent: 50, refundMinor: 4000, feeMinor: 4000 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { cancelBooking, getCancellationQuote } = await import("./index");
+    await expect(getCancellationQuote(booking)).resolves.toEqual({ refundPercent: 50, refundMinor: 4000, feeMinor: 4000 });
+    expect(fetchMock).toHaveBeenLastCalledWith("http://localhost:5078/bookings/101/cancellation", expect.not.objectContaining({ method: expect.anything() }));
+    await expect(cancelBooking(booking)).resolves.toEqual({ refundPercent: 50, refundMinor: 4000, feeMinor: 4000 });
+    expect(fetchMock).toHaveBeenLastCalledWith("http://localhost:5078/bookings/101/cancel", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("rejects when the booking is already cancelled", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "api");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: 409, code: "already_cancelled" }), { status: 409 })));
+
+    const { cancelBooking } = await import("./index");
+    await expect(cancelBooking(booking)).rejects.toThrow("409");
+  });
+
+  it("applies the refund thresholds in mock mode", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { getCancellationQuote } = await import("./index");
+      vi.setSystemTime(new Date("2026-12-01T09:00:00Z"));
+      await expect(getCancellationQuote(booking)).resolves.toEqual({ refundPercent: 100, refundMinor: 8000, feeMinor: 0 });
+      vi.setSystemTime(new Date("2026-12-01T09:00:01Z"));
+      await expect(getCancellationQuote(booking)).resolves.toEqual({ refundPercent: 50, refundMinor: 4000, feeMinor: 4000 });
+      vi.setSystemTime(new Date("2026-12-02T09:00:01Z"));
+      await expect(getCancellationQuote(booking)).resolves.toEqual({ refundPercent: 0, refundMinor: 0, feeMinor: 8000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

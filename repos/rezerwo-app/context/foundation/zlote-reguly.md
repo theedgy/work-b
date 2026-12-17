@@ -4,7 +4,7 @@
 2. A booking starts at least 30 minutes after it is created.
 3. It lasts from 30 minutes to 8 hours and falls within the office's working hours of 08:00–20:00 in its time zone.
 4. The cost is the hourly rate for each started half-hour, in grosz.
-5. Cancellation up to 2 hours before the start is free; later cancellation costs 50% of the booking cost.
+5. Cancellation at least 48 hours before the start refunds 100% of the booking cost, at least 24 hours before refunds 50%, later refunds nothing. The refund is rounded down to a full grosz; the cancellation fee is the cost minus the refund.
 6. The organizer, the manager of the room's office or an administrator can edit or cancel a booking.
 7. The number of attendees does not exceed the room's capacity.
 8. Monthly billing totals confirmed bookings and late cancellation fees by cost center.
