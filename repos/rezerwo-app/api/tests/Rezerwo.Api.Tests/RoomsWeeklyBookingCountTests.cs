@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
@@ -149,6 +150,57 @@ public sealed class RoomsWeeklyBookingCountTests
             Is.EqualTo(new[] { "projektor", "wideokonferencja", "tablica" })
         );
         Assert.That(equipment[5].ValueKind, Is.EqualTo(JsonValueKind.Null));
+    }
+
+    [Test]
+    public async Task Room_with_null_equipment_in_database_is_listed_without_equipment()
+    {
+        using var app = new ApiFactory();
+        using var client = CreateClient(app);
+        await using (var c = app.Services.GetRequiredService<Db>().Open())
+            await c.ExecuteAsync("UPDATE rooms SET equipment=NULL WHERE id=3");
+
+        var rooms = await client.GetFromJsonAsync<JsonElement[]>("/rooms?officeId=1");
+        var warta = rooms!.Single(r => r.GetProperty("id").GetInt32() == 3);
+
+        Assert.That(warta.GetProperty("equipment").ValueKind, Is.EqualTo(JsonValueKind.Null));
+    }
+
+    [Test]
+    public async Task Rooms_list_marks_listed_rooms_as_active()
+    {
+        using var app = new ApiFactory();
+        using var client = CreateClient(app);
+
+        var rooms = await client.GetFromJsonAsync<JsonElement[]>("/rooms");
+
+        Assert.That(rooms!.Select(r => r.GetProperty("is_active").GetBoolean()), Is.All.True);
+    }
+
+    [Test]
+    public async Task Availability_returns_bookings_overlapping_the_office_day_in_start_order()
+    {
+        using var app = new ApiFactory();
+        using var client = CreateClient(app);
+        await ReplaceBookings(
+            app,
+            // Warsaw day 2026-12-01: 2026-11-30T23:00Z .. 2026-12-01T23:00Z.
+            Booking(1, "2026-11-30T10:00:00Z", "2026-11-30T11:00:00Z"),
+            Booking(1, "2026-12-01T13:00:00Z", "2026-12-01T14:00:00Z"),
+            Booking(1, "2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z")
+        );
+
+        var slots = await client.GetFromJsonAsync<JsonElement[]>("/rooms/1/availability?date=2026-12-01");
+        var starts = slots!.Select(s => DateTime.Parse(
+            s.GetProperty("startsAtUtc").GetString()!,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal
+        ));
+
+        Assert.That(
+            starts,
+            Is.EqualTo(new[] { new DateTime(2026, 12, 1, 9, 0, 0), new DateTime(2026, 12, 1, 13, 0, 0) })
+        );
     }
 
     [Test]
