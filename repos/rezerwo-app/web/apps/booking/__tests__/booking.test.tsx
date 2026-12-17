@@ -2,7 +2,7 @@ import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import BookingPage from "../components/BookingPage";
-describe("booking page", () => { it("shows rooms and the office filter", () => { render(<BookingPage />); expect(screen.getByRole("heading", { name: "Rezerwacja sali" })).toBeInTheDocument(); expect(screen.getByText("Wisła")).toBeInTheDocument(); expect(screen.getByLabelText("Biuro")).toBeInTheDocument(); }); });
+describe("booking page", () => { it("shows rooms and the office filter", () => { render(<BookingPage />); expect(screen.getByRole("heading", { name: "Zarezerwuj salę" })).toBeInTheDocument(); expect(screen.getByText("Wisła")).toBeInTheDocument(); expect(screen.getByLabelText("Biuro")).toBeInTheDocument(); }); });
 describe("booking interactions", () => {
   it("filters by office, then shows the selected room form", async () => {
     render(<BookingPage />);
@@ -23,12 +23,12 @@ describe("booking interactions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Wybierz Wisła" }));
 
     fireEvent.change(await screen.findByLabelText("Tytuł spotkania"), { target: { value: "Przegląd budżetu" } });
-    fireEvent.change(screen.getByLabelText("Uczestnicy"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Liczba uczestników"), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText("Początek"), { target: { value: "10:00" } });
     fireEvent.change(screen.getByLabelText("Koniec"), { target: { value: "11:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Zarezerwuj" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Rezerwacja została utworzona.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Sala jest zarezerwowana.");
     expect(await screen.findByRole("heading", { name: "Moje rezerwacje" })).toBeInTheDocument();
     expect(screen.getByText("Przegląd budżetu")).toBeInTheDocument();
   });

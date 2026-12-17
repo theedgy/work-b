@@ -90,10 +90,10 @@ export default function BookingPage() {
       const created: Booking = { id: result.id, roomId: selected.id, roomName: selected.name, office: selected.office, startsAt: new Date(`${date}T${startsAt}:00`).toISOString(), endsAt: new Date(`${date}T${endsAt}:00`).toISOString(), title, attendees, status: "confirmed" };
       setBookings((current) => [created, ...current]);
       setBusy((current) => [...current, { startsAt, endsAt }]);
-      setMessage("Rezerwacja została utworzona.");
+      setMessage("Sala jest zarezerwowana.");
       form.reset();
     } catch {
-      setError("Nie udało się utworzyć rezerwacji. Sprawdź termin i spróbuj ponownie.");
+      setError("Nie udało się zarezerwować sali. Sprawdź, czy termin jest wolny i czy do początku zostało co najmniej 30 minut.");
     }
   }
 
@@ -101,7 +101,7 @@ export default function BookingPage() {
     <AppHeader app="Pracownik"><div className="header-meta"><span>Warszawa · Lizbona</span><span className="avatar" aria-hidden="true">JK</span></div></AppHeader>
     <main>
       <section className="page-intro">
-        <div><p className="eyebrow">Sale konferencyjne</p><h1>Rezerwacja sali</h1><p className="muted">Znajdź miejsce na spotkanie w Warszawie lub Lizbonie.</p></div>
+        <div><p className="eyebrow">Sale konferencyjne</p><h1>Zarezerwuj salę</h1><p className="muted">Wybierz dzień i salę, a zobaczysz, kiedy jest wolna.</p></div>
         <div className="date-picker"><Field label="Data"><input aria-label="Data rezerwacji" type="date" value={date} onChange={(event) => changeDate(event.target.value)} /></Field></div>
       </section>
 
@@ -134,7 +134,7 @@ export default function BookingPage() {
               {slots.length > 0 && <div className="slots">{slots.map((slot) => <span className="slot" key={`${slot.from}-${slot.to}`}>{slot.from}–{slot.to}</span>)}</div>}
             </div>
             <Field label="Tytuł spotkania"><input name="title" required placeholder="Np. Planowanie sprintu" /></Field>
-            <Field label="Uczestnicy"><input name="attendees" type="number" min="1" max={selected.capacity} defaultValue="2" required /></Field>
+            <Field label="Liczba uczestników"><input name="attendees" type="number" min="1" max={selected.capacity} defaultValue="2" required /></Field>
             <div className="form-row">
               <Field label="Początek"><input name="startsAt" type="time" min="08:00" max="19:30" step="1800" required /></Field>
               <Field label="Koniec"><input name="endsAt" type="time" min="08:30" max="20:00" step="1800" required /></Field>
@@ -155,7 +155,7 @@ export default function BookingPage() {
             <div className="booking-badges"><OfficeBadge office={booking.office} />
             <Badge tone={booking.status === "confirmed" ? "success" : "neutral"}>{booking.status === "confirmed" ? "Potwierdzona" : "Anulowana"}</Badge></div>
           </article>;
-        })}</div> : <p className="empty">Nie masz nadchodzących rezerwacji.</p>}
+        })}</div> : <p className="empty">Nie masz nadchodzących rezerwacji. Wybierz salę z listy i zarezerwuj termin.</p>}
       </Card>
     </main>
   </>;
