@@ -20,6 +20,20 @@ public sealed record Office(
     string closes_at
 );
 
+public sealed record RoomBlockRequest(
+    DateTimeOffset startsAtUtc,
+    DateTimeOffset endsAtUtc,
+    string reason
+);
+
+public sealed record RoomBlock(
+    int id,
+    int roomId,
+    DateTimeOffset startsAtUtc,
+    DateTimeOffset endsAtUtc,
+    string reason
+);
+
 public sealed record RoomRequest(
     int officeId,
     string name,

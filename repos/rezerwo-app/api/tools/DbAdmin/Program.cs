@@ -24,7 +24,7 @@ await connection.OpenAsync();
 if (command is "reset")
 {
     await using var reset = new SqliteCommand(
-        "PRAGMA foreign_keys=OFF; DROP TABLE IF EXISTS billing_lines; "
+        "PRAGMA foreign_keys=OFF; DROP TABLE IF EXISTS room_blocks; DROP TABLE IF EXISTS billing_lines; "
             + "DROP TABLE IF EXISTS billing_runs; DROP TABLE IF EXISTS bookings; "
             + "DROP TABLE IF EXISTS rooms; DROP TABLE IF EXISTS users; "
             + "DROP TABLE IF EXISTS cost_centers; DROP TABLE IF EXISTS offices; "

@@ -48,3 +48,42 @@ describe("API response mapping", () => {
     }));
   });
 });
+
+describe("room blocks API", () => {
+  it("reads office blocks, creates and removes a block", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "api");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://localhost:5078");
+    const block = { id: 3, roomId: 7, startsAtUtc: "2026-12-18T10:00:00+00:00", endsAtUtc: "2026-12-18T12:00:00+00:00", reason: "Serwis" };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify([block]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(block), { status: 201 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { createRoomBlock, deleteRoomBlock, getRoomBlocks } = await import("./index");
+    const mapped = { id: "3", roomId: "7", startsAt: "2026-12-18T10:00:00+00:00", endsAt: "2026-12-18T12:00:00+00:00", reason: "Serwis" };
+    await expect(getRoomBlocks("Lizbona")).resolves.toEqual([mapped]);
+    expect(fetchMock).toHaveBeenLastCalledWith("http://localhost:5078/admin/blocks?officeId=2", expect.anything());
+    await expect(createRoomBlock({ roomId: "7", startsAt: "2026-12-18T10:00:00.000Z", endsAt: "2026-12-18T12:00:00.000Z", reason: "Serwis" })).resolves.toEqual(mapped);
+    expect(fetchMock).toHaveBeenLastCalledWith("http://localhost:5078/admin/rooms/7/blocks", expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ startsAtUtc: "2026-12-18T10:00:00.000Z", endsAtUtc: "2026-12-18T12:00:00.000Z", reason: "Serwis" }),
+    }));
+    await expect(deleteRoomBlock("3")).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenLastCalledWith("http://localhost:5078/admin/blocks/3", expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("exposes the domain code of a ProblemDetails error", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_MODE", "api");
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 409, code: "room_blocked" }), { status: 409 }))
+      .mockResolvedValueOnce(new Response("", { status: 500 })));
+
+    const { ApiError, createBooking } = await import("./index");
+    const input = { roomId: "2", date: "2026-12-18", startsAt: "15:00", endsAt: "16:00", title: "Spotkanie", attendees: 2 };
+    await expect(createBooking(input)).rejects.toEqual(expect.objectContaining({ status: 409, code: "room_blocked" }));
+    const failure = await createBooking(input).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toEqual(expect.objectContaining({ status: 500, code: undefined }));
+  });
+});

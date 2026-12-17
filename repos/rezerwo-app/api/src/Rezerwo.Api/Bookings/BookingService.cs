@@ -42,6 +42,8 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
             || TimeZoneInfo.ConvertTime(r.endsAtUtc, z).TimeOfDay > TimeSpan.Parse(room.closes_at)
         )
             return (null, "outside_office_hours", 422);
+        if (await Blocked(c, r.roomId, r.startsAtUtc, r.endsAtUtc))
+            return (null, "room_blocked", 409);
         if (
             await c.ExecuteScalarAsync<long>(
                 "SELECT COUNT(*) FROM bookings WHERE room_id=@room AND status='confirmed' "
@@ -120,6 +122,8 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
             || TimeZoneInfo.ConvertTime(e, z).TimeOfDay > TimeSpan.Parse(room.closes_at)
         )
             return (null, "outside_office_hours", 422);
+        if (await Blocked(c, b.room_id, s, e))
+            return (null, "room_blocked", 409);
         if (
             await c.ExecuteScalarAsync<long>(
                 "SELECT COUNT(*) FROM bookings WHERE room_id=@room AND id<>@id "
@@ -179,6 +183,23 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
         );
         return (204, null);
     }
+
+    private static async Task<bool> Blocked(
+        Microsoft.Data.Sqlite.SqliteConnection c,
+        int roomId,
+        DateTimeOffset start,
+        DateTimeOffset end
+    ) =>
+        await c.ExecuteScalarAsync<long>(
+            "SELECT COUNT(*) FROM room_blocks WHERE room_id=@roomId "
+                + "AND starts_at_utc < @end AND ends_at_utc > @start",
+            new
+            {
+                roomId,
+                start = start.UtcDateTime,
+                end = end.UtcDateTime,
+            }
+        ) > 0;
 
     private sealed record RoomInfo(
         int id,

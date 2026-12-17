@@ -99,7 +99,10 @@ public class RoomsController(Db db, TimeProvider time) : ControllerBase
         var rows = await c.QueryAsync<object>(
             "SELECT starts_at_utc startsAtUtc,ends_at_utc endsAtUtc FROM bookings "
                 + "WHERE room_id=@id AND status='confirmed' AND starts_at_utc < @end "
-                + "AND ends_at_utc > @start ORDER BY starts_at_utc",
+                + "AND ends_at_utc > @start "
+                + "UNION ALL SELECT MAX(starts_at_utc,@start),MIN(ends_at_utc,@end) FROM room_blocks "
+                + "WHERE room_id=@id AND starts_at_utc < @end AND ends_at_utc > @start "
+                + "ORDER BY startsAtUtc",
             new
             {
                 id,

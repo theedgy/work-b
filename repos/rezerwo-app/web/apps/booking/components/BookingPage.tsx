@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { apiMode, createBooking, getAvailability, getBookings, getRooms, sampleBookings, sampleRooms, type Availability, type Booking, type Room } from "@rezerwo/api-client";
+import { ApiError, apiMode, createBooking, getAvailability, getBookings, getRooms, sampleBookings, sampleRooms, type Availability, type Booking, type Room } from "@rezerwo/api-client";
 import { formatBookingRange, formatBookingTime, formatDate, todayIso } from "@rezerwo/date-utils";
 import { AppHeader, Badge, Button, Card, Field } from "@rezerwo/ui";
 
@@ -92,8 +92,8 @@ export default function BookingPage() {
       setBusy((current) => [...current, { startsAt, endsAt }]);
       setMessage("Rezerwacja została utworzona.");
       form.reset();
-    } catch {
-      setError("Nie udało się utworzyć rezerwacji. Sprawdź termin i spróbuj ponownie.");
+    } catch (cause) {
+      setError(cause instanceof ApiError && cause.code === "room_blocked" ? "Sala jest w tym czasie wyłączona z rezerwacji." : "Nie udało się utworzyć rezerwacji. Sprawdź termin i spróbuj ponownie.");
     }
   }
 

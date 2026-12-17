@@ -2,6 +2,8 @@ export type Room = { id: string; name: string; office: string; capacity: number;
 export type Availability = { startsAt: string; endsAt: string };
 export type Office = { id: string; code: string; name: string; timeZone: string };
 export type Booking = { id: string; roomId: string; roomName: string; office: string; startsAt: string; endsAt: string; title: string; attendees: number; status: "confirmed" | "cancelled" };
+export type RoomBlock = { id: string; roomId: string; startsAt: string; endsAt: string; reason: string };
+export type RoomBlockInput = { roomId: string; startsAt: string; endsAt: string; reason: string };
 export type BookingInput = { roomId: string; startsAt: string; endsAt: string; title: string; attendees: number };
 
 export const sampleRooms: Room[] = [
@@ -67,9 +69,23 @@ function mapAvailability(raw: { startsAtUtc?: string; endsAtUtc?: string; starts
 /** Times typed in the form are wall-clock times of the person booking. */
 function localToUtc(date: string, time: string): string { return new Date(`${date}T${time}:00`).toISOString(); }
 
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string | undefined) { super(`API request failed (${status})`); }
+}
+
+type ApiRoomBlock = { id: number; roomId: number; startsAtUtc: string; endsAtUtc: string; reason: string };
+
+function mapRoomBlock(raw: ApiRoomBlock): RoomBlock {
+  return { id: String(raw.id), roomId: String(raw.roomId), startsAt: raw.startsAtUtc, endsAt: raw.endsAtUtc, reason: raw.reason };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, { ...init, headers: { "Content-Type": "application/json", "X-User-Id": process.env.NEXT_PUBLIC_USER_ID ?? "1", ...init?.headers } });
-  if (!response.ok) throw new Error(`API request failed (${response.status})`);
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => ({}))) as { code?: string };
+    throw new ApiError(response.status, problem.code);
+  }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -92,4 +108,16 @@ export async function createRoom(input: { name: string; officeId: string; capaci
     return { id: String(raw.id), name: input.name, office: officeNames[Number(input.officeId)] ?? input.officeId, capacity: input.capacity, equipment: [], hourlyRateMinor: 0 };
   }
   return { id: `room-${Date.now()}`, name: input.name, office: officeNames[Number(input.officeId)] ?? input.officeId, capacity: input.capacity, equipment: [], hourlyRateMinor: 0 };
+}
+export async function getRoomBlocks(office: string): Promise<RoomBlock[]> {
+  if (apiMode !== "api") return [];
+  const officeId = Object.keys(officeNames).find((id) => officeNames[Number(id)] === office);
+  return (await request<ApiRoomBlock[]>(`/admin/blocks?officeId=${officeId}`)).map(mapRoomBlock);
+}
+export async function createRoomBlock(input: RoomBlockInput): Promise<RoomBlock> {
+  if (apiMode === "api") return mapRoomBlock(await request<ApiRoomBlock>(`/admin/rooms/${input.roomId}/blocks`, { method: "POST", body: JSON.stringify({ startsAtUtc: input.startsAt, endsAtUtc: input.endsAt, reason: input.reason }) }));
+  return { id: `block-${input.roomId}-${input.startsAt}`, ...input };
+}
+export async function deleteRoomBlock(id: string): Promise<void> {
+  if (apiMode === "api") await request<void>(`/admin/blocks/${id}`, { method: "DELETE" });
 }
