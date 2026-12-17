@@ -48,3 +48,27 @@ describe("API response mapping", () => {
     }));
   });
 });
+
+describe("office bookings export", () => {
+  it("requests the CSV for the office id and names the file by office code and range", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://localhost:5078");
+    vi.stubEnv("NEXT_PUBLIC_USER_ID", "7");
+    const fetchMock = vi.fn().mockResolvedValue(new Response("Sala;Tytuł;Organizator;Początek;Koniec\r\n", { status: 200, headers: { "Content-Type": "text/csv" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { exportOfficeBookings } = await import("./index");
+    const result = await exportOfficeBookings("Lizbona", "2026-12-14", "2026-12-20");
+
+    expect(result.fileName).toBe("rezerwacje-LIS-2026-12-14-2026-12-20.csv");
+    expect(result.content.size).toBe(new TextEncoder().encode("Sala;Tytuł;Organizator;Początek;Koniec\r\n").length);
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:5078/admin/bookings/export?officeId=2&from=2026-12-14&to=2026-12-20", { headers: { "X-User-Id": "7" } });
+  });
+
+  it("rejects when the API refuses the export", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: "invalid_range" }), { status: 422 })));
+
+    const { exportOfficeBookings } = await import("./index");
+
+    await expect(exportOfficeBookings("Warszawa", "2026-12-21", "2026-12-20")).rejects.toThrow("422");
+  });
+});

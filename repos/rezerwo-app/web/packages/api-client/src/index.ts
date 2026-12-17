@@ -86,6 +86,13 @@ export async function createBooking(input: BookingInput & { date?: string }): Pr
   return { id: `booking-${input.roomId}-${input.date ?? "new"}` };
 }
 export async function getBookings(mine = false): Promise<Booking[]> { return apiMode === "api" ? (await request<ApiBooking[]>(`/bookings${mine ? "?mine=true" : ""}`)).map(mapBooking) : sampleBookings; }
+export async function exportOfficeBookings(office: string, from: string, to: string): Promise<{ fileName: string; content: Blob }> {
+  const officeId = Object.entries(officeNames).find(([, name]) => name === office)?.[0];
+  const code = sampleOffices.find((item) => item.name === office)?.code;
+  const response = await fetch(`${apiBaseUrl}/admin/bookings/export?officeId=${officeId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { headers: { "X-User-Id": process.env.NEXT_PUBLIC_USER_ID ?? "1" } });
+  if (!response.ok) throw new Error(`API request failed (${response.status})`);
+  return { fileName: `rezerwacje-${code}-${from}-${to}.csv`, content: await response.blob() };
+}
 export async function createRoom(input: { name: string; officeId: string; capacity: number }): Promise<Omit<Room, "weeklyBookingCount">> {
   if (apiMode === "api") {
     const raw = await request<{ id: number }>("/admin/rooms", { method: "POST", body: JSON.stringify({ ...input, officeId: Number(input.officeId) }) });

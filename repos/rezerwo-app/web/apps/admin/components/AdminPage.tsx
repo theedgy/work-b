@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { getBookings, getRooms, sampleOffices, type Booking, type Room } from "@rezerwo/api-client";
 import { formatBookingRange, formatOfficeSlot } from "@rezerwo/date-utils";
 import { AppHeader, Badge, Card, Stat, Table } from "@rezerwo/ui";
+import { BookingExport } from "./BookingExport";
 import { nextBooking } from "./next-booking";
 
 const offices = ["Warszawa", "Lizbona"];
@@ -67,6 +68,7 @@ export default function AdminPage() {
           </Table>
         </Card>
       </div>
+      <BookingExport office={office} />
     </main>
   </>;
 }
