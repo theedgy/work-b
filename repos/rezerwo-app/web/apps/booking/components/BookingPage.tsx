@@ -133,7 +133,7 @@ export default function BookingPage() {
               <DayTimeline busy={slots} />
               {slots.length > 0 && <div className="slots">{slots.map((slot) => <span className="slot" key={`${slot.from}-${slot.to}`}>{slot.from}–{slot.to}</span>)}</div>}
             </div>
-            <Field label="Tytuł spotkania"><input name="title" required placeholder="Np. Planowanie sprintu" /></Field>
+            <Field label="Tytuł spotkania"><input name="title" required placeholder="Np. Spotkanie zespołu" /></Field>
             <Field label="Uczestnicy"><input name="attendees" type="number" min="1" max={selected.capacity} defaultValue="2" required /></Field>
             <div className="form-row">
               <Field label="Początek"><input name="startsAt" type="time" min="08:00" max="19:30" step="1800" required /></Field>
@@ -142,7 +142,7 @@ export default function BookingPage() {
             <p className="form-note muted">Sala jest dostępna w godzinach 8:00–20:00 czasu lokalnego biura.</p>
             <Button type="submit" className="btn-block">Zarezerwuj</Button>
             {message && <p className="message" role="status">{message}</p>}
-          </form> : <div className="placeholder"><span className="placeholder-icon" aria-hidden="true">◷</span><p className="muted">Wybierz salę z listy, aby zobaczyć dostępność i zarezerwować termin.</p></div>}
+          </form> : <div className="placeholder"><span className="placeholder-icon" aria-hidden="true">◷</span><p className="muted">Wybierz salę z listy. Zobaczysz, kiedy jest wolna.</p></div>}
         </Card>
       </div>
 
