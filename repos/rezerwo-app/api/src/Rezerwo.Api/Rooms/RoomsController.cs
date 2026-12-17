@@ -3,6 +3,7 @@ using Dapper;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Rezerwo.Api.Infrastructure;
+using Rezerwo.Api.Waitlist;
 using Rezerwo.Finance.Weeks;
 
 namespace Rezerwo.Api.Rooms;
@@ -82,6 +83,7 @@ public class RoomsController(Db db, TimeProvider time) : ControllerBase
     [HttpGet("{id:int}/availability")]
     public async Task<IActionResult> Availability(int id, [FromQuery] DateOnly date)
     {
+        await WaitlistOffers.Refresh(db, time.GetUtcNow());
         await using var c = db.Open();
         var zoneId = await c.ExecuteScalarAsync<string>(
             "SELECT o.time_zone FROM rooms r JOIN offices o ON o.id=r.office_id WHERE r.id=@id",
@@ -99,7 +101,9 @@ public class RoomsController(Db db, TimeProvider time) : ControllerBase
         var rows = await c.QueryAsync<object>(
             "SELECT starts_at_utc startsAtUtc,ends_at_utc endsAtUtc FROM bookings "
                 + "WHERE room_id=@id AND status='confirmed' AND starts_at_utc < @end "
-                + "AND ends_at_utc > @start ORDER BY starts_at_utc",
+                + "AND ends_at_utc > @start UNION ALL SELECT starts_at_utc,ends_at_utc "
+                + "FROM waitlist_entries WHERE room_id=@id AND status='offered' "
+                + "AND starts_at_utc < @end AND ends_at_utc > @start ORDER BY startsAtUtc",
             new
             {
                 id,

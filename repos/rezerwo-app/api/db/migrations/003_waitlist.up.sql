@@ -1,0 +1,2 @@
+CREATE TABLE waitlist_entries(id INTEGER PRIMARY KEY,room_id INTEGER NOT NULL REFERENCES rooms(id),user_id INTEGER NOT NULL REFERENCES users(id),title TEXT NOT NULL,attendees_count INTEGER NOT NULL,starts_at_utc TEXT NOT NULL,ends_at_utc TEXT NOT NULL,status TEXT NOT NULL,created_at_utc TEXT NOT NULL,offer_expires_at_utc TEXT NULL,booking_id INTEGER NULL REFERENCES bookings(id));
+CREATE INDEX ix_waitlist_room_status ON waitlist_entries(room_id,status,starts_at_utc,ends_at_utc);

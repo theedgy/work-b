@@ -1,6 +1,8 @@
 using Dapper;
+using Microsoft.Data.Sqlite;
 using Rezerwo.Api.Infrastructure;
 using Rezerwo.Api.Pricing;
+using Rezerwo.Api.Waitlist;
 
 namespace Rezerwo.Api.Bookings;
 
@@ -12,49 +14,26 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
     )
     {
         await using var c = db.Open();
-        var room = await c.QuerySingleOrDefaultAsync<RoomInfo>(
-            "SELECT r.id,r.capacity,r.hourly_rate_minor,o.time_zone,o.opens_at,o.closes_at "
-                + "FROM rooms r JOIN offices o ON o.id=r.office_id "
-                + "WHERE r.id=@id AND r.is_active=1",
-            new { id = r.roomId }
-        );
+        await using var tx = c.BeginTransaction();
+        await WaitlistOffers.Refresh(c, tx, time.GetUtcNow());
+        var result = await Create(c, tx, userId, r);
+        tx.Commit();
+        return result;
+    }
+
+    internal async Task<(Booking? value, string? error, int status)> Create(
+        SqliteConnection c,
+        SqliteTransaction tx,
+        int userId,
+        CreateBookingRequest r
+    )
+    {
+        var (room, error) = await Validate(c, tx, r);
         if (room is null)
-            return (null, "room_not_found", 422);
-        var now = time.GetUtcNow();
-        if (
-            r.endsAtUtc <= r.startsAtUtc
-            || r.endsAtUtc - r.startsAtUtc < TimeSpan.FromMinutes(30)
-            || r.endsAtUtc - r.startsAtUtc > TimeSpan.FromHours(8)
-        )
-            return (null, "invalid_time", 422);
-        var z = TimeZoneInfo.FindSystemTimeZoneById(room.time_zone);
-        var defaultZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw");
-        if (
-            TimeZoneInfo.ConvertTime(r.startsAtUtc, defaultZone).DateTime
-                - TimeZoneInfo.ConvertTime(now, z).DateTime
-            < TimeSpan.FromMinutes(30)
-        )
-            return (null, "minimum_notice", 422);
-        if (r.attendeesCount < 1 || r.attendeesCount > room.capacity)
-            return (null, "capacity_exceeded", 422);
-        if (
-            TimeZoneInfo.ConvertTime(r.startsAtUtc, z).TimeOfDay < TimeSpan.Parse(room.opens_at)
-            || TimeZoneInfo.ConvertTime(r.endsAtUtc, z).TimeOfDay > TimeSpan.Parse(room.closes_at)
-        )
-            return (null, "outside_office_hours", 422);
-        if (
-            await c.ExecuteScalarAsync<long>(
-                "SELECT COUNT(*) FROM bookings WHERE room_id=@room AND status='confirmed' "
-                    + "AND starts_at_utc < @end AND ends_at_utc > @start",
-                new
-                {
-                    room = r.roomId,
-                    start = r.startsAtUtc.UtcDateTime,
-                    end = r.endsAtUtc.UtcDateTime,
-                }
-            ) > 0
-        )
+            return (null, error, 422);
+        if (await IsTaken(c, tx, userId, r.roomId, r.startsAtUtc, r.endsAtUtc))
             return (null, "booking_conflict", 409);
+        var now = time.GetUtcNow();
         var cost = pricing.Calculate(room.hourly_rate_minor, r.startsAtUtc, r.endsAtUtc);
         var id = await c.ExecuteScalarAsync<long>(
             "INSERT INTO bookings(room_id,organizer_id,cost_center_id,title,attendees_count,"
@@ -67,7 +46,8 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
                 user = userId,
                 cc = await c.ExecuteScalarAsync<int>(
                     "SELECT cost_center_id FROM users WHERE id=@id",
-                    new { id = userId }
+                    new { id = userId },
+                    tx
                 ),
                 title = r.title,
                 attendees = r.attendeesCount,
@@ -75,13 +55,87 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
                 end = r.endsAtUtc.UtcDateTime,
                 cost,
                 now = now.UtcDateTime,
-            }
+            },
+            tx
         );
         return (
-            await c.QuerySingleAsync<Booking>("SELECT * FROM bookings WHERE id=@id", new { id }),
+            await c.QuerySingleAsync<Booking>(
+                "SELECT * FROM bookings WHERE id=@id",
+                new { id },
+                tx
+            ),
             null,
             201
         );
+    }
+
+    internal async Task<string?> ValidationError(
+        SqliteConnection c,
+        SqliteTransaction tx,
+        CreateBookingRequest r
+    ) => (await Validate(c, tx, r)).error;
+
+    internal static async Task<bool> IsTaken(
+        SqliteConnection c,
+        SqliteTransaction tx,
+        int userId,
+        int roomId,
+        DateTimeOffset start,
+        DateTimeOffset end
+    ) =>
+        await c.ExecuteScalarAsync<long>(
+            "SELECT (SELECT COUNT(*) FROM bookings WHERE room_id=@room AND status='confirmed' "
+                + "AND starts_at_utc < @end AND ends_at_utc > @start) + (SELECT COUNT(*) "
+                + "FROM waitlist_entries WHERE room_id=@room AND status='offered' AND user_id<>@user "
+                + "AND starts_at_utc < @end AND ends_at_utc > @start)",
+            new
+            {
+                room = roomId,
+                user = userId,
+                start = start.UtcDateTime,
+                end = end.UtcDateTime,
+            },
+            tx
+        ) > 0;
+
+    private async Task<(RoomInfo? room, string? error)> Validate(
+        SqliteConnection c,
+        SqliteTransaction tx,
+        CreateBookingRequest r
+    )
+    {
+        var room = await c.QuerySingleOrDefaultAsync<RoomInfo>(
+            "SELECT r.id,r.capacity,r.hourly_rate_minor,o.time_zone,o.opens_at,o.closes_at "
+                + "FROM rooms r JOIN offices o ON o.id=r.office_id "
+                + "WHERE r.id=@id AND r.is_active=1",
+            new { id = r.roomId },
+            tx
+        );
+        if (room is null)
+            return (null, "room_not_found");
+        var now = time.GetUtcNow();
+        if (
+            r.endsAtUtc <= r.startsAtUtc
+            || r.endsAtUtc - r.startsAtUtc < TimeSpan.FromMinutes(30)
+            || r.endsAtUtc - r.startsAtUtc > TimeSpan.FromHours(8)
+        )
+            return (null, "invalid_time");
+        var z = TimeZoneInfo.FindSystemTimeZoneById(room.time_zone);
+        var defaultZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw");
+        if (
+            TimeZoneInfo.ConvertTime(r.startsAtUtc, defaultZone).DateTime
+                - TimeZoneInfo.ConvertTime(now, z).DateTime
+            < TimeSpan.FromMinutes(30)
+        )
+            return (null, "minimum_notice");
+        if (r.attendeesCount < 1 || r.attendeesCount > room.capacity)
+            return (null, "capacity_exceeded");
+        if (
+            TimeZoneInfo.ConvertTime(r.startsAtUtc, z).TimeOfDay < TimeSpan.Parse(room.opens_at)
+            || TimeZoneInfo.ConvertTime(r.endsAtUtc, z).TimeOfDay > TimeSpan.Parse(room.closes_at)
+        )
+            return (null, "outside_office_hours");
+        return (room, null);
     }
 
     public async Task<(Booking? value, string? error, int status)> Update(
@@ -91,6 +145,7 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
         UpdateBookingRequest r
     )
     {
+        await WaitlistOffers.Refresh(db, time.GetUtcNow());
         await using var c = db.Open();
         var b = await c.QuerySingleOrDefaultAsync<Booking>(
             "SELECT * FROM bookings WHERE id=@id",
@@ -122,12 +177,15 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
             return (null, "outside_office_hours", 422);
         if (
             await c.ExecuteScalarAsync<long>(
-                "SELECT COUNT(*) FROM bookings WHERE room_id=@room AND id<>@id "
-                    + "AND status='confirmed' AND starts_at_utc < @end AND ends_at_utc > @start",
+                "SELECT (SELECT COUNT(*) FROM bookings WHERE room_id=@room AND id<>@id "
+                    + "AND status='confirmed' AND starts_at_utc < @end AND ends_at_utc > @start) + "
+                    + "(SELECT COUNT(*) FROM waitlist_entries WHERE room_id=@room AND status='offered' "
+                    + "AND user_id<>@organizer AND starts_at_utc < @end AND ends_at_utc > @start)",
                 new
                 {
                     room = b.room_id,
                     id,
+                    organizer = b.organizer_id,
                     start = s.UtcDateTime,
                     end = e.UtcDateTime,
                 }
@@ -147,6 +205,7 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
                 cost = pricing.Calculate(room.hourly_rate_minor, s, e),
             }
         );
+        await WaitlistOffers.Refresh(db, time.GetUtcNow());
         return (
             await c.QuerySingleAsync<Booking>("SELECT * FROM bookings WHERE id=@id", new { id }),
             null,
@@ -177,6 +236,7 @@ public sealed class BookingService(Db db, PricingService pricing, TimeProvider t
                 now = time.GetUtcNow().UtcDateTime,
             }
         );
+        await WaitlistOffers.Refresh(db, time.GetUtcNow());
         return (204, null);
     }
 

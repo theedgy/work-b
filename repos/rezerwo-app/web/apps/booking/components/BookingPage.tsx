@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { apiMode, createBooking, getAvailability, getBookings, getRooms, sampleBookings, sampleRooms, type Availability, type Booking, type Room } from "@rezerwo/api-client";
+import { acceptWaitlistOffer, ApiError, apiMode, createBooking, getAvailability, getBookings, getRooms, getWaitlist, joinWaitlist, leaveWaitlist, sampleBookings, sampleRooms, type Availability, type Booking, type BookingInput, type Room, type WaitlistEntry } from "@rezerwo/api-client";
 import { formatBookingRange, formatBookingTime, formatDate, todayIso } from "@rezerwo/date-utils";
 import { AppHeader, Badge, Button, Card, Field } from "@rezerwo/ui";
 
@@ -43,12 +43,15 @@ export default function BookingPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [hydrated, setHydrated] = useState(false);
+  const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
+  const [pendingWaitlist, setPendingWaitlist] = useState<(BookingInput & { date: string }) | null>(null);
 
   useEffect(() => setHydrated(true), []);
 
   useEffect(() => {
     void getRooms().then(setAvailableRooms).catch(() => setError("Nie udało się pobrać listy sal."));
     void getBookings(true).then(setBookings).catch(() => setError("Nie udało się pobrać Twoich rezerwacji."));
+    void getWaitlist().then(setWaitlist).catch(() => setError("Nie udało się pobrać listy oczekujących."));
   }, []);
 
   const rooms = useMemo(() => availableRooms.filter((room) => !office || room.office === office), [availableRooms, office]);
@@ -65,6 +68,7 @@ export default function BookingPage() {
 
   async function chooseRoom(room: Room) {
     setSelected(room);
+    setPendingWaitlist(null);
     setMessage("");
     setError("");
     await loadAvailability(room, date);
@@ -85,6 +89,8 @@ export default function BookingPage() {
     const endsAt = String(data.get("endsAt"));
     const attendees = Number(data.get("attendees"));
     setError("");
+    setMessage("");
+    setPendingWaitlist(null);
     try {
       const result = await createBooking({ roomId: selected.id, date, startsAt, endsAt, title, attendees });
       const created: Booking = { id: result.id, roomId: selected.id, roomName: selected.name, office: selected.office, startsAt: new Date(`${date}T${startsAt}:00`).toISOString(), endsAt: new Date(`${date}T${endsAt}:00`).toISOString(), title, attendees, status: "confirmed" };
@@ -92,8 +98,44 @@ export default function BookingPage() {
       setBusy((current) => [...current, { startsAt, endsAt }]);
       setMessage("Rezerwacja została utworzona.");
       form.reset();
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.code === "booking_conflict") setPendingWaitlist({ roomId: selected.id, date, startsAt, endsAt, title, attendees });
+      else setError("Nie udało się utworzyć rezerwacji. Sprawdź termin i spróbuj ponownie.");
+    }
+  }
+
+  async function join() {
+    if (!pendingWaitlist) return;
+    setError("");
+    try {
+      const entry = await joinWaitlist(pendingWaitlist);
+      setWaitlist((current) => [...current, entry].sort((a, b) => a.startsAt.localeCompare(b.startsAt)));
+      setPendingWaitlist(null);
+      setMessage(`Zapisano na listę oczekujących. Twoje miejsce w kolejce: ${entry.position}.`);
     } catch {
-      setError("Nie udało się utworzyć rezerwacji. Sprawdź termin i spróbuj ponownie.");
+      setError("Nie udało się zapisać na listę oczekujących.");
+    }
+  }
+
+  async function accept(entry: WaitlistEntry) {
+    setError("");
+    try {
+      const result = await acceptWaitlistOffer(entry.id);
+      setBookings((current) => [{ id: result.id, roomId: entry.roomId, roomName: entry.roomName, office: entry.office, startsAt: entry.startsAt, endsAt: entry.endsAt, title: entry.title, attendees: entry.attendees, status: "confirmed" }, ...current]);
+      setWaitlist((current) => current.filter((item) => item.id !== entry.id));
+    } catch {
+      setError("Nie udało się przyjąć oferty.");
+      void getWaitlist().then(setWaitlist).catch(() => undefined);
+    }
+  }
+
+  async function leave(entry: WaitlistEntry) {
+    setError("");
+    try {
+      await leaveWaitlist(entry.id);
+      setWaitlist((current) => current.filter((item) => item.id !== entry.id));
+    } catch {
+      setError("Nie udało się zrezygnować z zapisu.");
     }
   }
 
@@ -141,10 +183,23 @@ export default function BookingPage() {
             </div>
             <p className="form-note muted">Sala jest dostępna w godzinach 8:00–20:00 czasu lokalnego biura.</p>
             <Button type="submit" className="btn-block">Zarezerwuj</Button>
+            {pendingWaitlist && <div className="waitlist-offer"><p>Ten termin jest zajęty. Możesz zapisać się na listę oczekujących z wpisanymi danymi.</p><Button variant="secondary" className="btn-block" onClick={() => void join()}>Zapisz się na listę oczekujących</Button></div>}
             {message && <p className="message" role="status">{message}</p>}
           </form> : <div className="placeholder"><span className="placeholder-icon" aria-hidden="true">◷</span><p className="muted">Wybierz salę z listy, aby zobaczyć dostępność i zarezerwować termin.</p></div>}
         </Card>
       </div>
+
+      <Card title="Lista oczekujących" subtitle={`Zapisy: ${waitlist.length}`}>
+        {waitlist.length > 0 ? <div className="bookings">{waitlist.map((entry) => {
+          const start = new Date(entry.startsAt);
+          return <article className="booking" key={entry.id}>
+            <div className="booking-date" aria-hidden="true"><strong>{hydrated ? start.getDate() : "·"}</strong><span>{hydrated ? start.toLocaleDateString("pl-PL", { month: "short" }) : ""}</span></div>
+            <div className="booking-body"><h3>{entry.title}</h3><p className="muted">{hydrated ? `${formatBookingRange(entry.startsAt, entry.endsAt)} · ` : ""}{entry.roomName} · {entry.attendees} os.</p>
+              <p>{entry.status === "offered" ? `Sala jest wolna. Oferta ważna do ${hydrated && entry.offerExpiresAt ? formatBookingTime(entry.offerExpiresAt) : ""}.` : `Miejsce w kolejce: ${entry.position}`}</p></div>
+            <div className="booking-badges">{entry.status === "offered" ? <><Button onClick={() => void accept(entry)}>Przyjmij</Button><Button variant="secondary" onClick={() => void leave(entry)}>Odrzuć</Button></> : <Button variant="ghost" onClick={() => void leave(entry)}>Zrezygnuj</Button>}</div>
+          </article>;
+        })}</div> : <p className="empty">Nie czekasz na żaden termin.</p>}
+      </Card>
 
       <Card title="Moje rezerwacje" subtitle={`Nadchodzące: ${upcoming.filter((booking) => booking.status === "confirmed").length}`} actions={past.length > 0 ? <Button variant="ghost" onClick={() => setShowPast((value) => !value)}>{showPast ? "Ukryj minione" : `Pokaż minione (${past.length})`}</Button> : undefined}>
         {upcoming.length + (showPast ? past.length : 0) > 0 ? <div className="bookings">{[...upcoming, ...(showPast ? past : [])].map((booking) => {

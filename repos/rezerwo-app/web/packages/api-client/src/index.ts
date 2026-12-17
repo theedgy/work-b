@@ -3,6 +3,7 @@ export type Availability = { startsAt: string; endsAt: string };
 export type Office = { id: string; code: string; name: string; timeZone: string };
 export type Booking = { id: string; roomId: string; roomName: string; office: string; startsAt: string; endsAt: string; title: string; attendees: number; status: "confirmed" | "cancelled" };
 export type BookingInput = { roomId: string; startsAt: string; endsAt: string; title: string; attendees: number };
+export type WaitlistEntry = { id: string; roomId: string; roomName: string; office: string; title: string; attendees: number; startsAt: string; endsAt: string; status: "waiting" | "offered"; position: number; offerExpiresAt: string | null };
 
 export const sampleRooms: Room[] = [
   { id: "wisla", name: "Wisła", office: "Warszawa", capacity: 12, equipment: ["projektor", "wideokonferencja", "tablica"], hourlyRateMinor: 12000, weeklyBookingCount: 0 },
@@ -46,6 +47,7 @@ const roomDetails: Record<string, Pick<Room, "name" | "office">> = {
 };
 
 type ApiRoom = { id: number | string; office_id?: number; officeId?: number; name: string; capacity: number; equipment: string[] | null; hourly_rate_minor?: number; hourlyRateMinor?: number; is_active?: boolean; isActive?: boolean; weekly_booking_count: number };
+type ApiWaitlistEntry = { id: number; roomId: number; title: string; attendeesCount: number; startsAtUtc: string; endsAtUtc: string; status: "waiting" | "offered"; position: number; offerExpiresAtUtc: string | null };
 type ApiBooking = { id: number | string; room_id?: number; roomId?: number; title?: string; attendees_count?: number; attendeesCount?: number; starts_at_utc?: string; startsAtUtc?: string; ends_at_utc?: string; endsAtUtc?: string; status: "confirmed" | "cancelled" };
 
 function mapRoom(raw: ApiRoom): Room {
@@ -58,6 +60,12 @@ function mapBooking(raw: ApiBooking): Booking {
   return { id: String(raw.id), roomId, roomName: details?.name ?? roomId, office: details?.office ?? "", startsAt: raw.starts_at_utc ?? raw.startsAtUtc ?? "", endsAt: raw.ends_at_utc ?? raw.endsAtUtc ?? "", title: raw.title ?? "", attendees: raw.attendees_count ?? raw.attendeesCount ?? 0, status: raw.status };
 }
 
+function mapWaitlistEntry(raw: ApiWaitlistEntry): WaitlistEntry {
+  const roomId = String(raw.roomId);
+  const details = roomDetails[roomId];
+  return { id: String(raw.id), roomId, roomName: details?.name ?? roomId, office: details?.office ?? "", title: raw.title, attendees: raw.attendeesCount, startsAt: raw.startsAtUtc, endsAt: raw.endsAtUtc, status: raw.status, position: raw.position, offerExpiresAt: raw.offerExpiresAtUtc };
+}
+
 function mapAvailability(raw: { startsAtUtc?: string; endsAtUtc?: string; starts_at_utc?: string; ends_at_utc?: string }): Availability {
   const startsAt = raw.startsAtUtc ?? raw.starts_at_utc ?? "";
   const endsAt = raw.endsAtUtc ?? raw.ends_at_utc ?? "";
@@ -67,9 +75,17 @@ function mapAvailability(raw: { startsAtUtc?: string; endsAtUtc?: string; starts
 /** Times typed in the form are wall-clock times of the person booking. */
 function localToUtc(date: string, time: string): string { return new Date(`${date}T${time}:00`).toISOString(); }
 
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string | null) { super(`API request failed (${status})`); }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, { ...init, headers: { "Content-Type": "application/json", "X-User-Id": process.env.NEXT_PUBLIC_USER_ID ?? "1", ...init?.headers } });
-  if (!response.ok) throw new Error(`API request failed (${response.status})`);
+  if (!response.ok) {
+    const problem = await response.json().catch(() => null) as { code?: string } | null;
+    throw new ApiError(response.status, problem?.code ?? null);
+  }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -85,6 +101,22 @@ export async function createBooking(input: BookingInput & { date?: string }): Pr
   }
   return { id: `booking-${input.roomId}-${input.date ?? "new"}` };
 }
+function bookingBody(input: BookingInput & { date?: string }): string {
+  const date = input.date ?? "1970-01-01";
+  return JSON.stringify({ roomId: Number(input.roomId), title: input.title, attendeesCount: input.attendees, startsAtUtc: localToUtc(date, input.startsAt), endsAtUtc: localToUtc(date, input.endsAt) });
+}
+export async function joinWaitlist(input: BookingInput & { date?: string }): Promise<WaitlistEntry> {
+  if (apiMode === "api") return mapWaitlistEntry(await request<ApiWaitlistEntry>("/waitlist", { method: "POST", body: bookingBody(input) }));
+  const date = input.date ?? "1970-01-01";
+  const details = roomDetails[input.roomId];
+  return { id: `waitlist-${input.roomId}-${date}`, roomId: input.roomId, roomName: details?.name ?? input.roomId, office: details?.office ?? "", title: input.title, attendees: input.attendees, startsAt: localToUtc(date, input.startsAt), endsAt: localToUtc(date, input.endsAt), status: "waiting", position: 1, offerExpiresAt: null };
+}
+export async function getWaitlist(): Promise<WaitlistEntry[]> { return apiMode === "api" ? (await request<ApiWaitlistEntry[]>("/waitlist")).map(mapWaitlistEntry) : []; }
+export async function acceptWaitlistOffer(id: string): Promise<{ id: string }> {
+  if (apiMode === "api") return { id: String((await request<ApiBooking>(`/waitlist/${id}/accept`, { method: "POST" })).id) };
+  return { id: `booking-${id}` };
+}
+export async function leaveWaitlist(id: string): Promise<void> { if (apiMode === "api") await request<void>(`/waitlist/${id}`, { method: "DELETE" }); }
 export async function getBookings(mine = false): Promise<Booking[]> { return apiMode === "api" ? (await request<ApiBooking[]>(`/bookings${mine ? "?mine=true" : ""}`)).map(mapBooking) : sampleBookings; }
 export async function createRoom(input: { name: string; officeId: string; capacity: number }): Promise<Omit<Room, "weeklyBookingCount">> {
   if (apiMode === "api") {

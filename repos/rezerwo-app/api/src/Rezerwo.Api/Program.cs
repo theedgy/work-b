@@ -5,12 +5,14 @@ using Rezerwo.Api.Infrastructure;
 using Rezerwo.Api.Infrastructure.DevAuth;
 using Rezerwo.Api.Pricing;
 using Rezerwo.Api.Maintenance;
+using Rezerwo.Api.Waitlist;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddSingleton<Db>();
 builder.Services.AddSingleton<PricingService>();
 builder.Services.AddSingleton<BookingService>();
+builder.Services.AddSingleton<WaitlistService>();
 builder.Services.AddSingleton<AccessService>();
 builder.Services.AddSingleton<BillingMgr>();
 builder.Services.AddSingleton<MaintenanceService>();
