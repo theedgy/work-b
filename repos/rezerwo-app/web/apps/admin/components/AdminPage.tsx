@@ -22,7 +22,7 @@ export default function AdminPage() {
   useEffect(() => {
     void Promise.all([getRooms(), getBookings()])
       .then(([nextRooms, nextBookings]) => { setRooms(nextRooms); setBookings(nextBookings); })
-      .catch(() => setError("Nie udało się pobrać danych biura."));
+      .catch(() => setError("Nie udało się pobrać danych biura. Odśwież stronę."));
   }, []);
 
   const officeRooms = useMemo(() => rooms.filter((room) => room.office === office), [rooms, office]);

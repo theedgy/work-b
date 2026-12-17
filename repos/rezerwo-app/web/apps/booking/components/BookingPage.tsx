@@ -47,8 +47,8 @@ export default function BookingPage() {
   useEffect(() => setHydrated(true), []);
 
   useEffect(() => {
-    void getRooms().then(setAvailableRooms).catch(() => setError("Nie udało się pobrać listy sal."));
-    void getBookings(true).then(setBookings).catch(() => setError("Nie udało się pobrać Twoich rezerwacji."));
+    void getRooms().then(setAvailableRooms).catch(() => setError("Nie udało się pobrać listy sal. Odśwież stronę."));
+    void getBookings(true).then(setBookings).catch(() => setError("Nie udało się pobrać Twoich rezerwacji. Odśwież stronę."));
   }, []);
 
   const rooms = useMemo(() => availableRooms.filter((room) => !office || room.office === office), [availableRooms, office]);
@@ -60,7 +60,7 @@ export default function BookingPage() {
   const past = sorted.filter((booking) => new Date(booking.endsAt).getTime() < startOfToday).reverse();
 
   async function loadAvailability(room: Room, day: string) {
-    try { setBusy(await getAvailability(room.id, day)); } catch { setBusy([]); setError("Nie udało się pobrać zajętości sali."); }
+    try { setBusy(await getAvailability(room.id, day)); } catch { setBusy([]); setError("Nie udało się pobrać zajętości sali. Wybierz salę jeszcze raz."); }
   }
 
   async function chooseRoom(room: Room) {
